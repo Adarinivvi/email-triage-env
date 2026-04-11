@@ -5,6 +5,9 @@ Email Triage Environment - OpenEnv Inference Script
 
 import os
 import sys
+import json
+import textwrap
+from typing import List, Optional
 
 # Try to install openai if not available
 try:
@@ -14,11 +17,24 @@ except ImportError:
     subprocess.check_call([sys.executable, "-m", "pip", "install", "openai>=1.0.0"])
     from openai import OpenAI
 
-# Rest of your imports
+# Import environment
 from environment.email_env import EmailTriageEnv
 from environment.models import Action
 
-# ... rest of your code
+# ============================================
+# Read environment variables (provided by OpenEnv)
+# ============================================
+API_BASE_URL = os.getenv("API_BASE_URL", "https://api.openai.com/v1")
+MODEL_NAME = os.getenv("MODEL_NAME", "gpt-3.5-turbo")
+API_KEY = os.getenv("API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("HF_TOKEN")
+
+if not API_KEY:
+    print("ERROR: No API key found. Set API_KEY, OPENAI_API_KEY, or HF_TOKEN", file=sys.stderr)
+    sys.exit(1)
+
+# Initialize OpenAI client
+client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
+
 # ============================================
 # Configuration
 # ============================================
@@ -28,14 +44,12 @@ TASKS = {
     "hard": {"task_type": "hard", "num_emails": 4, "max_steps": 50}
 }
 
-SYSTEM_PROMPT = textwrap.dedent(
-    """
-    You are an AI customer support agent managing an email inbox.
-    Available actions: draft_response, set_priority, mark_resolved, escalate, request_info.
-    Respond with JSON only.
-    Example: {"action_type": "mark_resolved", "email_id": "email_0"}
-    """
-).strip()
+SYSTEM_PROMPT = textwrap.dedent("""
+You are an AI customer support agent managing an email inbox.
+Available actions: draft_response, set_priority, mark_resolved, escalate, request_info.
+Respond with JSON only.
+Example: {"action_type": "mark_resolved", "email_id": "email_0"}
+""").strip()
 
 # ============================================
 # Logging functions
@@ -62,19 +76,17 @@ def get_llm_action(obs, task_name: str, step: int, max_steps: int) -> Action:
     for i, email in enumerate(obs.current_queue[:3]):
         emails_str += f"Email {i+1}: {email.subject} - {email.body[:100]}...\n"
     
-    user_prompt = textwrap.dedent(
-        f"""
-        Task: {task_name}
-        Step: {step}/{max_steps}
-        Unread: {obs.unread_count}
-        Urgent: {obs.urgent_count}
-        
-        Emails:
-        {emails_str}
-        
-        Choose action. Respond with JSON only.
-        """
-    ).strip()
+    user_prompt = textwrap.dedent(f"""
+    Task: {task_name}
+    Step: {step}/{max_steps}
+    Unread: {obs.unread_count}
+    Urgent: {obs.urgent_count}
+    
+    Emails:
+    {emails_str}
+    
+    Choose action. Respond with JSON only.
+    """).strip()
     
     try:
         response = client.chat.completions.create(
@@ -108,7 +120,6 @@ def get_llm_action(obs, task_name: str, step: int, max_steps: int) -> Action:
         )
         
     except Exception as e:
-        # Fallback action on API error
         print(f"[DEBUG] API error: {e}", flush=True)
         return Action(action_type="mark_resolved", email_id="email_0")
 
