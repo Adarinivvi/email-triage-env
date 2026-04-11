@@ -1,0 +1,73 @@
+﻿name: email-triage-env
+version: 1.0.0
+description: Real-world email triage environment for AI agents
+
+environment:
+  class: environment.email_env.EmailTriageEnv
+  module: environment
+
+tasks:
+  easy:
+    description: Respond to all customer emails
+    config:
+      task_type: easy
+      num_emails: 3
+    max_steps: 30
+  
+  medium:
+    description: Prioritize emails correctly
+    config:
+      task_type: medium
+      num_emails: 4
+    max_steps: 40
+  
+  hard:
+    description: Handle complex scenarios
+    config:
+      task_type: hard
+      num_emails: 4
+    max_steps: 50
+
+observation_space:
+  type: object
+  properties:
+    current_queue:
+      type: array
+    unread_count:
+      type: integer
+    urgent_count:
+      type: integer
+    time_remaining:
+      type: integer
+    recent_actions:
+      type: array
+    performance_metrics:
+      type: object
+
+action_space:
+  type: object
+  properties:
+    action_type:
+      type: string
+      enum: [draft_response, set_priority, categorize, mark_resolved, escalate, request_info]
+    email_id:
+      type: string
+    content:
+      type: string
+    priority:
+      type: string
+      enum: [urgent, high, normal, low]
+    category:
+      type: string
+
+reward_schema:
+  type: object
+  properties:
+    value:
+      type: number
+      minimum: 0.0
+      maximum: 1.0
+    components:
+      type: object
+    feedback:
+      type: string
