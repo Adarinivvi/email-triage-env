@@ -1,4 +1,4 @@
-﻿[build-system]
+[build-system]
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
@@ -14,14 +14,16 @@ authors = [
 ]
 dependencies = [
     "openai>=1.0.0",
+    "openenv-core>=0.2.0",
 ]
 
 [project.scripts]
 inference = "inference:main"
+server = "server.app:main"
 
 [project.urls]
 Homepage = "https://github.com/Adarinivvi/email-triage-env"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["environment*"]
+include = ["environment*", "server*"]
