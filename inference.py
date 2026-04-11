@@ -1,34 +1,24 @@
 #!/usr/bin/env python3
 """
 Email Triage Environment - OpenEnv Inference Script
-Uses OpenAI client with provided API_BASE_URL and API_KEY
 """
 
 import os
 import sys
-import json
-import textwrap
-from typing import List, Optional
-from openai import OpenAI
 
-# ============================================
-# Read environment variables (provided by OpenEnv)
-# ============================================
-API_BASE_URL = os.getenv("API_BASE_URL", "https://api.openai.com/v1")
-MODEL_NAME = os.getenv("MODEL_NAME", "gpt-3.5-turbo")
-API_KEY = os.getenv("API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("HF_TOKEN")
+# Try to install openai if not available
+try:
+    from openai import OpenAI
+except ImportError:
+    import subprocess
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "openai>=1.0.0"])
+    from openai import OpenAI
 
-if not API_KEY:
-    print("ERROR: No API key found. Set API_KEY, OPENAI_API_KEY, or HF_TOKEN", file=sys.stderr)
-    sys.exit(1)
-
-# Initialize OpenAI client with the provided proxy URL
-client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
-
-# Import environment
+# Rest of your imports
 from environment.email_env import EmailTriageEnv
 from environment.models import Action
 
+# ... rest of your code
 # ============================================
 # Configuration
 # ============================================
