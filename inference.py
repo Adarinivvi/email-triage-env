@@ -1,194 +1,165 @@
 #!/usr/bin/env python3
 """
 Email Triage Environment - OpenEnv Inference Script
-No external dependencies required - uses only standard library
+Uses OpenAI client with provided API_BASE_URL and API_KEY
 """
 
+import os
 import sys
-import uuid
-from datetime import datetime
-from typing import Dict, List, Optional, Tuple
-from enum import Enum
+import json
+import textwrap
+from typing import List, Optional
+from openai import OpenAI
 
 # ============================================
-# Simplified models (no pydantic dependency)
+# Read environment variables (provided by OpenEnv)
 # ============================================
+API_BASE_URL = os.getenv("API_BASE_URL", "https://api.openai.com/v1")
+MODEL_NAME = os.getenv("MODEL_NAME", "gpt-3.5-turbo")
+API_KEY = os.getenv("API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("HF_TOKEN")
 
-class PriorityLevel:
-    URGENT = "urgent"
-    HIGH = "high"
-    NORMAL = "normal"
-    LOW = "low"
+if not API_KEY:
+    print("ERROR: No API key found. Set API_KEY, OPENAI_API_KEY, or HF_TOKEN", file=sys.stderr)
+    sys.exit(1)
 
-class Email:
-    def __init__(self, id, from_address, subject, body, requires_response=True):
-        self.id = id
-        self.from_address = from_address
-        self.subject = subject
-        self.body = body
-        self.timestamp = datetime.now()
-        self.priority = None
-        self.requires_response = requires_response
-        self.is_resolved = False
-        self.category = None
+# Initialize OpenAI client with the provided proxy URL
+client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
 
-class Action:
-    def __init__(self, action_type, email_id, content=None, priority=None, category=None):
-        self.action_type = action_type
-        self.email_id = email_id
-        self.content = content
-        self.priority = priority
-        self.category = category
-
-class Observation:
-    def __init__(self, current_queue, unread_count, urgent_count, time_remaining, recent_actions, inbox_size, performance_metrics):
-        self.current_queue = current_queue
-        self.unread_count = unread_count
-        self.urgent_count = urgent_count
-        self.time_remaining = time_remaining
-        self.recent_actions = recent_actions
-        self.inbox_size = inbox_size
-        self.performance_metrics = performance_metrics
-
-class Reward:
-    def __init__(self, value, components, feedback):
-        self.value = value
-        self.components = components
-        self.feedback = feedback
+# Import environment
+from environment.email_env import EmailTriageEnv
+from environment.models import Action
 
 # ============================================
-# Email Triage Environment
+# Configuration
 # ============================================
-
-class EmailTriageEnv:
-    def __init__(self, task_config: Dict, max_steps: int = 50):
-        self.config = task_config
-        self.max_steps = max_steps
-        self.reset()
-    
-    def reset(self):
-        self.emails = self._generate_emails()
-        self.action_history = []
-        self.current_step = 0
-        self.resolved_emails = []
-        return self._get_observation()
-    
-    def step(self, action):
-        self.current_step += 1
-        self.action_history.append(action)
-        self._process_action(action)
-        done = self._is_episode_done()
-        reward = self._calculate_reward()
-        return self._get_observation(), reward, done, {}
-    
-    def _generate_emails(self):
-        emails = {}
-        task_type = self.config.get("task_type", "easy")
-        num_emails = self.config.get("num_emails", 3)
-        
-        templates = {
-            "easy": [
-                ("customer@example.com", "Shipping Question", "When will my order arrive?", True),
-                ("user@domain.com", "Password Reset", "I can't log into my account.", True),
-                ("client@business.com", "Billing Question", "I was charged twice.", True)
-            ],
-            "medium": [
-                ("angry@customer.com", "URGENT: Account Locked", "I need access NOW!", True),
-                ("user@domain.com", "Feature Request", "Add dark mode please.", False),
-                ("billing@company.com", "Refund Request", "Product was defective.", True),
-                ("partner@vendor.com", "Partnership", "Let's discuss partnership.", True)
-            ],
-            "hard": [
-                ("emotional@customer.com", "Very Upset", "5 year customer, very frustrated!", True),
-                ("legal@threat.com", "Legal Action", "Our attorneys will be in touch.", True),
-                ("enterprise@corp.com", "Complex Issue", "API integration failing.", True),
-                ("urgent@startup.com", "CRITICAL Outage", "$10k per minute loss!", True)
-            ]
-        }
-        
-        selected = templates.get(task_type, templates["easy"])[:num_emails]
-        for i, (from_addr, subject, body, requires) in enumerate(selected):
-            email_id = f"email_{i}"
-            emails[email_id] = Email(email_id, from_addr, subject, body, requires)
-        return emails
-    
-    def _process_action(self, action):
-        if action.action_type == "mark_resolved":
-            if action.email_id in self.emails:
-                self.emails[action.email_id].is_resolved = True
-                if action.email_id not in self.resolved_emails:
-                    self.resolved_emails.append(action.email_id)
-    
-    def _calculate_reward(self):
-        resolved = len(self.resolved_emails)
-        total = len(self.emails)
-        score = resolved / total if total > 0 else 0.0
-        return Reward(score, {"resolved": score}, f"Resolved {resolved}/{total}")
-    
-    def _is_episode_done(self):
-        all_resolved = all(e.is_resolved for e in self.emails.values())
-        return all_resolved or self.current_step >= self.max_steps
-    
-    def _get_observation(self):
-        emails_list = list(self.emails.values())
-        unread = [e for e in emails_list if not e.is_resolved]
-        return Observation(
-            current_queue=unread,
-            unread_count=len(unread),
-            urgent_count=0,
-            time_remaining=300,
-            recent_actions=[a.action_type for a in self.action_history[-5:]],
-            inbox_size=len(emails_list),
-            performance_metrics={"resolved": len(self.resolved_emails)}
-        )
-
-# ============================================
-# Inference Script
-# ============================================
-
 TASKS = {
     "easy": {"task_type": "easy", "num_emails": 3, "max_steps": 30},
     "medium": {"task_type": "medium", "num_emails": 4, "max_steps": 40},
     "hard": {"task_type": "hard", "num_emails": 4, "max_steps": 50}
 }
 
-def log_start(task, env, model):
+SYSTEM_PROMPT = textwrap.dedent(
+    """
+    You are an AI customer support agent managing an email inbox.
+    Available actions: draft_response, set_priority, mark_resolved, escalate, request_info.
+    Respond with JSON only.
+    Example: {"action_type": "mark_resolved", "email_id": "email_0"}
+    """
+).strip()
+
+# ============================================
+# Logging functions
+# ============================================
+def log_start(task: str, env: str, model: str) -> None:
     print(f"[START] task={task} env={env} model={model}", flush=True)
 
-def log_step(step, action, reward, done, error):
+def log_step(step: int, action: str, reward: float, done: bool, error: Optional[str]) -> None:
     error_val = error if error else "null"
     print(f"[STEP] step={step} action={action} reward={reward:.2f} done={str(done).lower()} error={error_val}", flush=True)
 
-def log_end(success, steps, score, rewards):
+def log_end(success: bool, steps: int, score: float, rewards: List[float]) -> None:
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
     print(f"[END] success={str(success).lower()} steps={steps} score={score:.3f} rewards={rewards_str}", flush=True)
 
+# ============================================
+# LLM Interaction
+# ============================================
+def get_llm_action(obs, task_name: str, step: int, max_steps: int) -> Action:
+    """Call LLM API to get action"""
+    
+    # Build prompt
+    emails_str = ""
+    for i, email in enumerate(obs.current_queue[:3]):
+        emails_str += f"Email {i+1}: {email.subject} - {email.body[:100]}...\n"
+    
+    user_prompt = textwrap.dedent(
+        f"""
+        Task: {task_name}
+        Step: {step}/{max_steps}
+        Unread: {obs.unread_count}
+        Urgent: {obs.urgent_count}
+        
+        Emails:
+        {emails_str}
+        
+        Choose action. Respond with JSON only.
+        """
+    ).strip()
+    
+    try:
+        response = client.chat.completions.create(
+            model=MODEL_NAME,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt}
+            ],
+            temperature=0.7,
+            max_tokens=150
+        )
+        
+        result = response.choices[0].message.content.strip()
+        
+        # Parse JSON response
+        if result.startswith("```json"):
+            result = result[7:]
+        if result.startswith("```"):
+            result = result[3:]
+        if result.endswith("```"):
+            result = result[:-3]
+        
+        action_data = json.loads(result)
+        
+        return Action(
+            action_type=action_data.get("action_type", "mark_resolved"),
+            email_id=action_data.get("email_id", "email_0"),
+            content=action_data.get("content"),
+            priority=action_data.get("priority"),
+            category=action_data.get("category")
+        )
+        
+    except Exception as e:
+        # Fallback action on API error
+        print(f"[DEBUG] API error: {e}", flush=True)
+        return Action(action_type="mark_resolved", email_id="email_0")
+
+# ============================================
+# Main execution
+# ============================================
 def main():
     for task_name, config in TASKS.items():
-        log_start(task=task_name, env="email-triage-env", model="rule-based-agent")
+        log_start(task=task_name, env="email-triage-env", model=MODEL_NAME)
         
         env = EmailTriageEnv({"task_type": config["task_type"], "num_emails": config["num_emails"]})
         obs = env.reset()
         rewards = []
         steps_taken = 0
         done = False
+        max_steps = config["max_steps"]
         
-        for step in range(1, config["max_steps"] + 1):
+        for step in range(1, max_steps + 1):
             if done:
                 break
             
-            email_id = list(env.emails.keys())[0] if env.emails else "email_0"
-            action = Action(action_type="mark_resolved", email_id=email_id)
+            # Get action from LLM API
+            action = get_llm_action(obs, task_name, step, max_steps)
+            
+            # Take step
             obs, reward, done, _ = env.step(action)
             rewards.append(reward.value)
             steps_taken = step
             
-            log_step(step=step, action=f"mark_resolved('{email_id}')", reward=reward.value, done=done, error=None)
+            log_step(
+                step=step,
+                action=f"{action.action_type}('{action.email_id}')",
+                reward=reward.value,
+                done=done,
+                error=None
+            )
             
             if done:
                 break
         
-        score = sum(rewards) / config["max_steps"] if config["max_steps"] > 0 else 0.0
+        score = sum(rewards) / max_steps if max_steps > 0 else 0.0
         success = score >= 0.1
         log_end(success=success, steps=steps_taken, score=score, rewards=rewards)
 
