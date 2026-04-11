@@ -1,10 +1,14 @@
-﻿from environment.email_env import EmailTriageEnv
-from environment.models import Action, Observation, Reward, EnvState
+﻿"""
+Email Triage Environment
+"""
+
+from environment.models import Action, Observation, Reward
 
 def create_env(task_config=None):
-    """Factory function for OpenEnv"""
+    """Create a new environment instance"""
+    from environment.email_env import EmailTriageEnv
     if task_config is None:
         task_config = {"task_type": "easy", "num_emails": 3}
     return EmailTriageEnv(task_config)
 
-__all__ = ['EmailTriageEnv', 'create_env', 'Action', 'Observation', 'Reward', 'EnvState']
+__all__ = ['create_env', 'Action', 'Observation', 'Reward']
