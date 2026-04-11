@@ -1,55 +1,54 @@
-from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Literal
+"""
+Simplified models for Email Triage Environment
+"""
+
 from datetime import datetime
-from enum import Enum
+from typing import List, Dict
 
-class PriorityLevel(str, Enum):
-    URGENT = "urgent"
-    HIGH = "high"
-    NORMAL = "normal"
-    LOW = "low"
 
-class Email(BaseModel):
-    id: str
-    from_address: str
-    subject: str
-    body: str
-    timestamp: datetime
-    priority: Optional[PriorityLevel] = None
-    requires_response: bool = True
-    is_resolved: bool = False
-    category: Optional[str] = None
+class Email:
+    """Email model"""
+    def __init__(self, id: str, from_address: str, subject: str, body: str, 
+                 requires_response: bool = True):
+        self.id = id
+        self.from_address = from_address
+        self.subject = subject
+        self.body = body
+        self.timestamp = datetime.now()
+        self.priority = None
+        self.requires_response = requires_response
+        self.is_resolved = False
+        self.category = None
 
-class DraftResponse(BaseModel):
-    email_id: str
-    response_text: str
-    confidence_score: float = Field(ge=0.0, le=1.0)
 
-class Action(BaseModel):
-    action_type: Literal["draft_response", "set_priority", "categorize", "mark_resolved", "escalate", "request_info"]
-    email_id: str
-    content: Optional[str] = None
-    priority: Optional[PriorityLevel] = None
-    category: Optional[str] = None
+class Action:
+    """Action model for agent"""
+    def __init__(self, action_type: str, email_id: str, content: str = None, 
+                 priority: str = None, category: str = None):
+        self.action_type = action_type
+        self.email_id = email_id
+        self.content = content
+        self.priority = priority
+        self.category = category
 
-class Observation(BaseModel):
-    current_queue: List[Email]
-    unread_count: int
-    urgent_count: int
-    time_remaining: int  # seconds left in episode
-    recent_actions: List[str]
-    inbox_size: int
-    performance_metrics: Dict[str, float]
 
-class Reward(BaseModel):
-    value: float = Field(ge=0.0, le=1.0)
-    components: Dict[str, float]
-    feedback: str
+class Observation:
+    """Observation model"""
+    def __init__(self, current_queue: List, unread_count: int, urgent_count: int,
+                 time_remaining: int, recent_actions: List, inbox_size: int, 
+                 performance_metrics: Dict):
+        self.current_queue = current_queue
+        self.unread_count = unread_count
+        self.urgent_count = urgent_count
+        self.time_remaining = time_remaining
+        self.recent_actions = recent_actions
+        self.inbox_size = inbox_size
+        self.performance_metrics = performance_metrics
 
-class EnvState(BaseModel):
-    emails: Dict[str, Email]
-    draft_responses: Dict[str, DraftResponse]
-    action_history: List[Action]
-    episode_step: int
-    task_config: Dict
-    resolved_emails: List[str]
+
+class Reward:
+    """Reward model"""
+    def __init__(self, value: float, components: Dict, feedback: str):
+        self.value = value
+        self.components = components
+        self.feedback = feedback
